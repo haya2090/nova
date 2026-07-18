@@ -18,6 +18,7 @@ export default function ChatInterface() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const sendMessageRef = useRef<() => Promise<void>>();
 
   // Initialize speech recognition
   useEffect(() => {
@@ -36,6 +37,12 @@ export default function ChatInterface() {
       };
       recognitionRef.current.onend = () => {
         setListening(false);
+        // Auto-submit voice input after a brief delay
+        setTimeout(() => {
+          if (sendMessageRef.current) {
+            sendMessageRef.current();
+          }
+        }, 200);
       };
     }
   }, []);
@@ -110,6 +117,11 @@ export default function ChatInterface() {
     }
   };
 
+  // Store sendMessage in ref for use in voice recognition handler
+  useEffect(() => {
+    sendMessageRef.current = sendMessage;
+  }, [input, messages]);
+
   const clearHistory = async () => {
     try {
       setMessages([]);
@@ -147,12 +159,15 @@ export default function ChatInterface() {
       <div className="flex-1 overflow-y-auto px-6 py-8 space-y-6">
         {messages.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="w-16 h-16 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 flex items-center justify-center mb-4 opacity-80">
+            <div className="w-16 h-16 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 flex items-center justify-center mb-4 opacity-80 animate-pulse">
               <Mic className="w-8 h-8 text-white" />
             </div>
-            <h2 className="text-2xl font-bold text-white mb-2">Welcome to NOVA</h2>
+            <h2 className="text-3xl font-bold text-white mb-4">NOVA</h2>
+            <p className="text-slate-300 max-w-md mb-2 text-lg">
+              Your intelligent AI assistant
+            </p>
             <p className="text-slate-400 max-w-md">
-              I&apos;m your AI assistant. Ask me anything - speak or type your questions.
+              Click the microphone and speak, or type your question. I&apos;ll understand and respond to anything you ask.
             </p>
           </div>
         )}
