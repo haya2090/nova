@@ -2,69 +2,151 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Mic, Send, Volume2, X, RotateCcw } from 'lucide-react';
+import { Mic, Volume2, RotateCcw } from 'lucide-react';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
 }
 
+type ListeningState = 'idle' | 'listening-for-wake' | 'listening-for-command' | 'processing';
+
 export default function ChatInterface() {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [listening, setListening] = useState(false);
+  const [listeningState, setListeningState] = useState<ListeningState>('listening-for-wake');
   const [speaking, setSpeaking] = useState(false);
+  const [commandTranscript, setCommandTranscript] = useState('');
+  
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const wakeRecognitionRef = useRef<any>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const sendMessageRef = useRef<() => Promise<void>>();
+  const sendMessageRef = useRef<(msg: string) => Promise<void>>();
 
-  // Initialize speech recognition
+  const WAKE_WORD = 'nova';
+  const CONFIDENCE_THRESHOLD = 0.5;
+
+  // Check if transcript contains wake word
+  const containsWakeWord = (transcript: string): boolean => {
+    const words = transcript.toLowerCase().split(/\s+/);
+    return words.some(word => 
+      word.includes(WAKE_WORD) || 
+      WAKE_WORD.includes(word.slice(0, WAKE_WORD.length))
+    );
+  };
+
+  // Initialize continuous speech recognition for wake word detection
   useEffect(() => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      recognitionRef.current = new SpeechRecognition();
-      recognitionRef.current.continuous = false;
-      recognitionRef.current.interimResults = false;
-      recognitionRef.current.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
-        setInput(transcript);
-      };
-      recognitionRef.current.onerror = (event: any) => {
-        console.error('[v0] Speech recognition error:', event.error);
-        setListening(false);
-      };
-      recognitionRef.current.onend = () => {
-        setListening(false);
-        // Auto-submit voice input after a brief delay
+    
+    if (!SpeechRecognition) {
+      console.error('[v0] Speech Recognition not supported');
+      return;
+    }
+
+    // Wake word listener - always listening
+    wakeRecognitionRef.current = new SpeechRecognition();
+    wakeRecognitionRef.current.continuous = true;
+    wakeRecognitionRef.current.interimResults = true;
+    wakeRecognitionRef.current.lang = 'en-US';
+
+    wakeRecognitionRef.current.onstart = () => {
+      setListeningState('listening-for-wake');
+    };
+
+    wakeRecognitionRef.current.onresult = (event: any) => {
+      let interimTranscript = '';
+      
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript;
+        
+        if (event.results[i].isFinal) {
+          if (containsWakeWord(transcript)) {
+            console.log('[v0] Wake word detected:', transcript);
+            startCommandListening();
+          }
+        } else {
+          interimTranscript += transcript;
+        }
+      }
+    };
+
+    wakeRecognitionRef.current.onerror = (event: any) => {
+      console.error('[v0] Wake word recognition error:', event.error);
+      if (listeningState === 'listening-for-wake') {
+        setTimeout(() => {
+          wakeRecognitionRef.current?.start();
+        }, 1000);
+      }
+    };
+
+    wakeRecognitionRef.current.onend = () => {
+      if (listeningState === 'listening-for-wake') {
+        wakeRecognitionRef.current?.start();
+      }
+    };
+
+    // Command listener - activated after wake word
+    recognitionRef.current = new SpeechRecognition();
+    recognitionRef.current.continuous = false;
+    recognitionRef.current.interimResults = false;
+    recognitionRef.current.lang = 'en-US';
+
+    recognitionRef.current.onstart = () => {
+      setListeningState('listening-for-command');
+    };
+
+    recognitionRef.current.onresult = (event: any) => {
+      let finalTranscript = '';
+      
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript;
+        }
+      }
+      
+      if (finalTranscript.trim()) {
+        setCommandTranscript(finalTranscript);
+        setListeningState('processing');
+        
+        // Send the command
         setTimeout(() => {
           if (sendMessageRef.current) {
-            sendMessageRef.current();
+            sendMessageRef.current(finalTranscript);
           }
-        }, 200);
-      };
-    }
-  }, []);
+        }, 100);
+      }
+    };
+
+    recognitionRef.current.onerror = (event: any) => {
+      console.error('[v0] Command recognition error:', event.error);
+      setListeningState('listening-for-wake');
+      wakeRecognitionRef.current?.start();
+    };
+
+    recognitionRef.current.onend = () => {
+      setListeningState('listening-for-wake');
+      wakeRecognitionRef.current?.start();
+    };
+
+    // Start listening for wake word
+    wakeRecognitionRef.current.start();
+
+    return () => {
+      wakeRecognitionRef.current?.stop();
+      recognitionRef.current?.stop();
+    };
+  }, [listeningState]);
+
+  const startCommandListening = () => {
+    wakeRecognitionRef.current?.stop();
+    recognitionRef.current?.start();
+  };
 
   // Scroll to bottom
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
-
-  const startListening = () => {
-    if (recognitionRef.current) {
-      setListening(true);
-      recognitionRef.current.start();
-    }
-  };
-
-  const stopListening = () => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-    }
-  };
 
   const playAudio = async (text: string) => {
     try {
@@ -77,21 +159,27 @@ export default function ChatInterface() {
       const data = await response.json();
       if (audioRef.current) {
         audioRef.current.src = data.audio;
-        audioRef.current.onended = () => setSpeaking(false);
+        audioRef.current.onended = () => {
+          setSpeaking(false);
+          setListeningState('listening-for-wake');
+          wakeRecognitionRef.current?.start();
+        };
         audioRef.current.play();
       }
     } catch (error) {
       console.error('[v0] Error playing audio:', error);
       setSpeaking(false);
+      setListeningState('listening-for-wake');
+      wakeRecognitionRef.current?.start();
     }
   };
 
-  const sendMessage = async () => {
-    if (!input.trim()) return;
-
-    const userMessage = input;
-    setInput('');
-    setLoading(true);
+  const sendMessage = async (userMessage: string) => {
+    if (!userMessage.trim()) {
+      setListeningState('listening-for-wake');
+      wakeRecognitionRef.current?.start();
+      return;
+    }
 
     // Add user message
     setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
@@ -112,22 +200,20 @@ export default function ChatInterface() {
     } catch (error) {
       console.error('[v0] Error sending message:', error);
       setMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, I encountered an error. Please try again.' }]);
-    } finally {
-      setLoading(false);
+      setListeningState('listening-for-wake');
+      wakeRecognitionRef.current?.start();
     }
   };
 
   // Store sendMessage in ref for use in voice recognition handler
   useEffect(() => {
     sendMessageRef.current = sendMessage;
-  }, [input, messages]);
+  }, [messages]);
 
-  const clearHistory = async () => {
-    try {
-      setMessages([]);
-    } catch (error) {
-      console.error('[v0] Error clearing history:', error);
-    }
+  const clearHistory = () => {
+    setMessages([]);
+    setListeningState('listening-for-wake');
+    wakeRecognitionRef.current?.start();
   };
 
   return (
@@ -135,13 +221,20 @@ export default function ChatInterface() {
       {/* Header */}
       <div className="bg-slate-950 border-b border-slate-700 px-6 py-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-blue-500 flex items-center justify-center">
+          <div className="flex items-center gap-3 flex-1">
+            <div className={`w-10 h-10 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 flex items-center justify-center ${
+              listeningState === 'listening-for-wake' ? 'animate-pulse' : ''
+            }`}>
               <span className="text-white font-bold text-lg">N</span>
             </div>
             <div>
               <h1 className="text-xl font-bold text-white">NOVA</h1>
-              <p className="text-xs text-slate-400">AI Assistant</p>
+              <p className="text-xs text-slate-400">
+                {listeningState === 'listening-for-wake' && 'Listening... Say "Nova"'}
+                {listeningState === 'listening-for-command' && 'Listening for your command...'}
+                {listeningState === 'processing' && 'Processing...'}
+                {listeningState === 'idle' && 'Ready'}
+              </p>
             </div>
           </div>
           <Button
@@ -159,15 +252,20 @@ export default function ChatInterface() {
       <div className="flex-1 overflow-y-auto px-6 py-8 space-y-6">
         {messages.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center">
-            <div className="w-16 h-16 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 flex items-center justify-center mb-4 opacity-80 animate-pulse">
+            <div className={`w-16 h-16 rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 flex items-center justify-center mb-4 ${
+              listeningState === 'listening-for-wake' ? 'animate-pulse' : ''
+            }`}>
               <Mic className="w-8 h-8 text-white" />
             </div>
-            <h2 className="text-3xl font-bold text-white mb-4">NOVA</h2>
-            <p className="text-slate-300 max-w-md mb-2 text-lg">
+            <h2 className="text-4xl font-bold text-white mb-2">NOVA</h2>
+            <p className="text-xl text-blue-400 mb-6 font-semibold">
+              {listeningState === 'listening-for-wake' ? 'Always Listening' : 'Ready'}
+            </p>
+            <p className="text-slate-300 max-w-md mb-3 text-lg">
               Your intelligent AI assistant
             </p>
             <p className="text-slate-400 max-w-md">
-              Click the microphone and speak, or type your question. I&apos;ll understand and respond to anything you ask.
+              Just say &quot;<span className="text-blue-400 font-semibold">Nova</span>&quot; to wake me up, then ask me anything. I&apos;ll listen and respond instantly.
             </p>
           </div>
         )}
@@ -196,7 +294,7 @@ export default function ChatInterface() {
           </div>
         ))}
 
-        {loading && (
+        {listeningState === 'processing' && (
           <div className="flex justify-start">
             <div className="bg-slate-700 text-slate-100 px-4 py-3 rounded-lg rounded-bl-none">
               <div className="flex gap-2">
@@ -211,42 +309,13 @@ export default function ChatInterface() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input */}
-      <div className="bg-slate-950 border-t border-slate-700 px-6 py-4">
-        <div className="flex gap-3">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                sendMessage();
-              }
-            }}
-            placeholder="Ask me anything..."
-            className="flex-1 bg-slate-800 border border-slate-600 rounded-lg px-4 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            disabled={listening || loading}
-          />
-
-          <Button
-            onClick={listening ? stopListening : startListening}
-            className={`${
-              listening ? 'bg-red-600 hover:bg-red-700' : 'bg-slate-700 hover:bg-slate-600'
-            } text-white`}
-            disabled={loading}
-          >
-            {listening ? <X className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-          </Button>
-
-          <Button
-            onClick={sendMessage}
-            disabled={loading || !input.trim()}
-            className="bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            <Send className="w-4 h-4" />
-          </Button>
-        </div>
+      {/* Status Footer */}
+      <div className="bg-slate-950 border-t border-slate-700 px-6 py-3">
+        <p className="text-center text-xs text-slate-500">
+          {listeningState === 'listening-for-wake' && '🎤 Waiting for wake word "Nova"...'}
+          {listeningState === 'listening-for-command' && '🎤 Recording your command...'}
+          {listeningState === 'processing' && '⏳ Processing your request...'}
+        </p>
       </div>
 
       <audio ref={audioRef} className="hidden" />
