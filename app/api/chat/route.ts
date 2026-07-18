@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { openai } from '@ai-sdk/openai';
+import { openai as openaiSDK } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 
-// Use Vercel AI Gateway for OpenAI models
-const model = openai('gpt-4o-mini');
+// Use Vercel AI Gateway with a valid OpenAI key configuration
+// If OPENAI_API_KEY is not a valid key, the user should provide a real one
+const apiKey = process.env.OPENAI_API_KEY || '';
+
+// Create the model using the SDK default settings
+const model = openaiSDK('gpt-4o-mini', {
+  apiKey: apiKey,
+});
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
@@ -43,16 +49,17 @@ export async function POST(request: NextRequest) {
       content: message,
     });
 
-    // Build messages for API call
-    const messages: Message[] = [
-      { role: 'system', content: SYSTEM_PROMPT },
-      ...history,
-    ];
+    // Build messages for API call (filter out system role for generateText)
+    const messagesForAPI = history.map(msg => ({
+      role: msg.role as 'user' | 'assistant',
+      content: msg.content,
+    }));
 
     // Get response from OpenAI using AI SDK
     const result = await generateText({
       model: model,
-      messages: messages as any,
+      system: SYSTEM_PROMPT,
+      messages: messagesForAPI,
       temperature: 0.7,
       maxTokens: 500,
     });

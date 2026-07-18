@@ -1,9 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { OpenAI } from 'openai';
-
-const client = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,13 +12,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Use OpenAI TTS API
-    const response = await client.audio.speech.create({
-      model: 'tts-1',
-      voice: 'nova',
-      input: text,
-      response_format: 'mp3',
+    // Use OpenAI TTS API via fetch
+    const response = await fetch('https://api.openai.com/v1/audio/speech', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'tts-1',
+        voice: 'nova',
+        input: text,
+        response_format: 'mp3',
+      }),
     });
+
+    if (!response.ok) {
+      const error = await response.json();
+      console.error('[v0] OpenAI TTS Error:', error);
+      return NextResponse.json(
+        { error: 'Failed to generate speech from OpenAI', status: 'error' },
+        { status: response.status }
+      );
+    }
 
     // Convert to base64
     const buffer = await response.arrayBuffer();
