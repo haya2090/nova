@@ -19,8 +19,6 @@ export default function ChatInterface() {
   const recognitionRef = useRef<any>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
-
   // Initialize speech recognition
   useEffect(() => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -33,7 +31,7 @@ export default function ChatInterface() {
         setInput(transcript);
       };
       recognitionRef.current.onerror = (event: any) => {
-        console.error('Speech recognition error:', event.error);
+        console.error('[v0] Speech recognition error:', event.error);
         setListening(false);
       };
       recognitionRef.current.onend = () => {
@@ -64,10 +62,10 @@ export default function ChatInterface() {
   const playAudio = async (text: string) => {
     try {
       setSpeaking(true);
-      const response = await fetch(`${BACKEND_URL}/speak`, {
+      const response = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ text }),
       });
       const data = await response.json();
       if (audioRef.current) {
@@ -76,7 +74,7 @@ export default function ChatInterface() {
         audioRef.current.play();
       }
     } catch (error) {
-      console.error('Error playing audio:', error);
+      console.error('[v0] Error playing audio:', error);
       setSpeaking(false);
     }
   };
@@ -92,7 +90,7 @@ export default function ChatInterface() {
     setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
 
     try {
-      const response = await fetch(`${BACKEND_URL}/chat`, {
+      const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: userMessage }),
@@ -105,7 +103,7 @@ export default function ChatInterface() {
         await playAudio(data.response);
       }
     } catch (error) {
-      console.error('Error sending message:', error);
+      console.error('[v0] Error sending message:', error);
       setMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, I encountered an error. Please try again.' }]);
     } finally {
       setLoading(false);
@@ -114,10 +112,9 @@ export default function ChatInterface() {
 
   const clearHistory = async () => {
     try {
-      await fetch(`${BACKEND_URL}/clear-history`, { method: 'POST' });
       setMessages([]);
     } catch (error) {
-      console.error('Error clearing history:', error);
+      console.error('[v0] Error clearing history:', error);
     }
   };
 
