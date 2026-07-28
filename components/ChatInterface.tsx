@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Mic, Volume2, RotateCcw } from 'lucide-react';
+import { Mic, RotateCcw } from 'lucide-react';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -24,7 +24,6 @@ export default function ChatInterface() {
   const sendMessageRef = useRef<(msg: string) => Promise<void>>();
 
   const WAKE_WORD = 'nova';
-  const CONFIDENCE_THRESHOLD = 0.5;
 
   // Check if transcript contains wake word
   const containsWakeWord = (transcript: string): boolean => {
@@ -44,104 +43,118 @@ export default function ChatInterface() {
       return;
     }
 
-    // Wake word listener - always listening
-    wakeRecognitionRef.current = new SpeechRecognition();
-    wakeRecognitionRef.current.continuous = true;
-    wakeRecognitionRef.current.interimResults = true;
-    wakeRecognitionRef.current.lang = 'en-US';
+    let wakeRecognition: any;
+    let commandRecognition: any;
 
-    wakeRecognitionRef.current.onstart = () => {
-      setListeningState('listening-for-wake');
-    };
+    try {
+      // Wake word listener - always listening
+      wakeRecognition = new SpeechRecognition();
+      wakeRecognition.continuous = true;
+      wakeRecognition.interimResults = true;
+      wakeRecognition.lang = 'en-US';
 
-    wakeRecognitionRef.current.onresult = (event: any) => {
-      let interimTranscript = '';
-      
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        
-        if (event.results[i].isFinal) {
-          if (containsWakeWord(transcript)) {
-            console.log('[v0] Wake word detected:', transcript);
-            startCommandListening();
+      wakeRecognition.onstart = () => {
+        setListeningState('listening-for-wake');
+      };
+
+      wakeRecognition.onresult = (event: any) => {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          
+          if (event.results[i].isFinal && containsWakeWord(transcript)) {
+            wakeRecognition?.stop();
+            commandRecognition?.start();
           }
-        } else {
-          interimTranscript += transcript;
         }
-      }
-    };
+      };
 
-    wakeRecognitionRef.current.onerror = (event: any) => {
-      console.error('[v0] Wake word recognition error:', event.error);
-      if (listeningState === 'listening-for-wake') {
-        setTimeout(() => {
-          wakeRecognitionRef.current?.start();
-        }, 1000);
-      }
-    };
-
-    wakeRecognitionRef.current.onend = () => {
-      if (listeningState === 'listening-for-wake') {
-        wakeRecognitionRef.current?.start();
-      }
-    };
-
-    // Command listener - activated after wake word
-    recognitionRef.current = new SpeechRecognition();
-    recognitionRef.current.continuous = false;
-    recognitionRef.current.interimResults = false;
-    recognitionRef.current.lang = 'en-US';
-
-    recognitionRef.current.onstart = () => {
-      setListeningState('listening-for-command');
-    };
-
-    recognitionRef.current.onresult = (event: any) => {
-      let finalTranscript = '';
-      
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript;
+      wakeRecognition.onerror = (event: any) => {
+        if (event.error !== 'no-speech' && event.error !== 'not-allowed') {
+          console.error('[v0] Wake word error:', event.error);
         }
-      }
-      
-      if (finalTranscript.trim()) {
-        setCommandTranscript(finalTranscript);
-        setListeningState('processing');
+      };
+
+      wakeRecognition.onend = () => {
+        if (listeningState === 'listening-for-wake') {
+          try {
+            wakeRecognition?.start();
+          } catch (e) {
+            // Already started
+          }
+        }
+      };
+
+      wakeRecognitionRef.current = wakeRecognition;
+
+      // Command listener - activated after wake word
+      commandRecognition = new SpeechRecognition();
+      commandRecognition.continuous = false;
+      commandRecognition.interimResults = false;
+      commandRecognition.lang = 'en-US';
+
+      commandRecognition.onstart = () => {
+        setListeningState('listening-for-command');
+      };
+
+      commandRecognition.onresult = (event: any) => {
+        let finalTranscript = '';
         
-        // Send the command
-        setTimeout(() => {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript;
+          }
+        }
+        
+        if (finalTranscript.trim()) {
+          setCommandTranscript(finalTranscript);
+          setListeningState('processing');
+          
           if (sendMessageRef.current) {
             sendMessageRef.current(finalTranscript);
           }
-        }, 100);
-      }
-    };
+        }
+      };
 
-    recognitionRef.current.onerror = (event: any) => {
-      console.error('[v0] Command recognition error:', event.error);
-      setListeningState('listening-for-wake');
-      wakeRecognitionRef.current?.start();
-    };
+      commandRecognition.onerror = (event: any) => {
+        if (event.error !== 'no-speech' && event.error !== 'not-allowed') {
+          console.error('[v0] Command error:', event.error);
+        }
+        setListeningState('listening-for-wake');
+        try {
+          wakeRecognition?.start();
+        } catch (e) {
+          // Already started
+        }
+      };
 
-    recognitionRef.current.onend = () => {
-      setListeningState('listening-for-wake');
-      wakeRecognitionRef.current?.start();
-    };
+      commandRecognition.onend = () => {
+        setListeningState('listening-for-wake');
+        try {
+          wakeRecognition?.start();
+        } catch (e) {
+          // Already started
+        }
+      };
 
-    // Start listening for wake word
-    wakeRecognitionRef.current.start();
+      recognitionRef.current = commandRecognition;
+
+      // Start listening for wake word
+      wakeRecognition.start();
+    } catch (error) {
+      console.error('[v0] Speech recognition setup error:', error);
+    }
 
     return () => {
-      wakeRecognitionRef.current?.stop();
-      recognitionRef.current?.stop();
+      try {
+        wakeRecognition?.stop();
+        commandRecognition?.stop();
+      } catch (e) {
+        // Already stopped
+      }
     };
-  }, [listeningState]);
+  }, []);
 
-  const startCommandListening = () => {
-    wakeRecognitionRef.current?.stop();
-    recognitionRef.current?.start();
-  };
+
 
   // Scroll to bottom
   useEffect(() => {
