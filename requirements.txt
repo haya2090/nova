@@ -1,0 +1,8 @@
+SpeechRecognition
+pyttsx3
+openai>=1.0.0
+websockets
+pyaudio
+numpy
+sounddevice
+pyautogui
