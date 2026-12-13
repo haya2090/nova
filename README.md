@@ -1,111 +1,199 @@
-# Nova — JARVIS-style Desktop Assistant
+# Nova — AI-Powered JARVIS-Style Desktop Assistant
 
-## Project layout
+Nova is a Python-based desktop voice assistant inspired by JARVIS. It combines OpenAI-powered conversations, voice recognition, wake-word detection, desktop automation, and a real-time browser-based HUD.
 
-```
+Nova can understand spoken or typed requests, respond using voice, and perform supported system actions through its tool-calling workflow.
+
+## Features
+
+- **AI-powered conversations:** Uses the OpenAI API to understand natural-language requests and generate responses.
+- **Voice interaction:** Listen and respond through speech.
+- **Wake-word detection:** Activate Nova using "Nova" or "Hey Nova".
+- **Clap detection:** Supports clap-based activation.
+- **Desktop automation:** Supports application launching, website opening, screenshots, file operations, and system actions.
+- **AI tool calling:** Determines when a request requires a supported tool.
+- **Real-time HUD:** Displays Nova's current state through a browser-based interface.
+- **Chat mode:** Send typed commands through the HUD without using a microphone.
+- **Personalized memory:** Stores user preferences, name, and conversation history.
+- **Voice responses:** Reads responses aloud.
+
+## Project Structure
+
+```text
 Nova/
-├── main.py          Controller loop — start here
-├── config.py         API keys, wake words, thresholds
-├── memory.py         Persists user name/preferences/history to memory_store.json
-├── voice.py           listen() / speak()
-├── wake.py             Wake word ("Nova"/"Hey Nova") + clap detection
-├── ai.py                 OpenAI chat wrapper, uses memory for context
-├── commands.py        Deterministic commands (open apps, sites, search, time/date)
-├── automation.py    Screenshots, file open/search, lock/shutdown
-├── ws_bridge.py       WebSocket server that pushes state to the HUD
+├── main.py
+├── config.py
+├── memory.py
+├── voice.py
+├── wake.py
+├── ai.py
+├── commands.py
+├── automation.py
+├── ws_bridge.py
 ├── requirements.txt
 └── gui/
-    └── nova_hud.html   The HUD — open this in a browser
+    └── nova_hud.html
 ```
 
-## 1. Install dependencies
+## Technology Stack
 
-```powershell
+| Technology | Purpose |
+|---|---|
+| Python | Core application and backend |
+| OpenAI API | AI conversations and tool calling |
+| Speech Recognition | Voice input and wake-word detection |
+| Text-to-Speech | Spoken responses |
+| WebSockets | Real-time communication with the HUD |
+| HTML, CSS, JavaScript | HUD interface |
+| PyAutoGUI | Desktop automation and screenshots |
+
+## Installation
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/haya2090/nova.git
+cd nova
+```
+
+### 2. Install dependencies
+
+```bash
 pip install -r requirements.txt
 ```
 
-Notes:
-- **pyaudio** is the most likely install failure on Windows. If `pip install pyaudio` fails, install a prebuilt wheel instead:
-  ```powershell
-  pip install pipwin
-  pipwin install pyaudio
-  ```
-- **pyautogui** is only needed for screenshots — safe to skip if you don't need that command, `automation.py` degrades gracefully without it.
+**Windows installation note:** PyAudio may require additional setup. If installation fails, try:
 
-## 2. Add your OpenAI API key
-
-Either edit `config.py` directly:
-```python
-OPENAI_API_KEY = "sk-..."
+```bash
+pip install pipwin
+pipwin install pyaudio
 ```
-or set it as an environment variable before running (safer — keeps the key out of the file):
-```powershell
-setx OPENAI_API_KEY "sk-..."
+
+PyAutoGUI is optional if you do not need screenshot functionality.
+
+### 3. Configure your OpenAI API key
+
+Set your API key as an environment variable:
+
+```cmd
+setx OPENAI_API_KEY "your-api-key"
 ```
-(then open a new terminal so it takes effect).
 
-## 3. Calibrate clap detection (optional but recommended)
+Open a new terminal after setting the variable.
 
-Clap thresholds vary a lot by microphone. Run:
-```powershell
-python wake.py
-```
-Clap near your mic and watch the printed volume numbers. Set `CLAP_THRESHOLD` in `config.py` to a value comfortably above your room noise but below a clap's peak.
+Alternatively, configure the key in `config.py`. Avoid committing API keys or other secrets to GitHub.
 
-## 4. Run Nova
+### 4. Run Nova
 
-```powershell
+```bash
 python main.py
 ```
 
-Then open `gui/nova_hud.html` in your browser (double-click it, or drag it into a browser window). It will show "CONNECTING TO NOVA BACKEND…" briefly, then switch to "CONNECTED" once it links up to `main.py` over `ws://localhost:8765`.
+### 5. Open the HUD
 
-Say **"Nova"** or **"Hey Nova"**, or clap, and the HUD should animate through `LISTENING → THINKING → SPEAKING` in real time as you talk to it.
+Open this file in your browser:
 
-## 5. How Nova decides what to do
+```text
+gui/nova_hud.html
+```
 
-Every message goes to GPT (`ai.py`), along with a list of tools it can call:
-`open_application`, `open_website`, `search_web`, `get_system_time`,
-`get_system_date`, `take_screenshot`, `lock_system` (all defined in `tools.py`,
-implemented in `commands.py`/`automation.py`).
+The HUD connects to the Python backend through:
 
-GPT itself decides — from the wording of what you said — whether to just
-answer in words, or call one of those tools first and then answer using the
-result. There's no separate rule-based command matcher anymore; this is a
-single, smarter brain. Ask "what time is it," and GPT calls `get_system_time`
-itself; ask "what's the capital of France," and it just answers directly.
+```text
+ws://localhost:8765
+```
 
-Trade-off worth knowing: every message now costs an API call, even for
-simple ones like checking the time — there's no free/instant deterministic
-shortcut anymore. In exchange, phrasing is much more flexible ("can you
-possibly open notepad for me" works exactly as well as "open notepad").
+Once connected, the interface displays Nova's live status.
 
-## 6. The HUD's states
+## How It Works
 
-`SLEEPING → WAKING → LISTENING → THINKING → EXECUTING (if a tool is used) → SPEAKING → SLEEPING`
+Nova processes voice and typed input through its AI workflow.
 
-`WAKING` fires the moment a wake word/clap is detected — a brief flash
-before Nova starts listening. `EXECUTING` fires only when `ai.py` actually
-calls a tool (it's pushed from inside `ai.py`, not guessed from `main.py`),
-showing which action is running, e.g. "open application".
+1. Wake-word or clap detection activates the assistant.
+2. Nova listens for a request or receives typed input.
+3. The AI component interprets the request.
+4. If an available tool is needed, Nova executes the corresponding action.
+5. Nova generates a response and speaks it aloud.
+6. The HUD updates to reflect the current state.
 
-## 7. Chat mode (type instead of speak)
+## HUD States
 
-The HUD has a text box at the bottom — type a command and hit Send/Enter,
-and it's sent to Python over the same WebSocket, processed exactly like a
-spoken command would be (goes through `ai.py`, can trigger tools, gets
-spoken back via `voice.speak()`). Useful for testing without a mic, or as
-an alternate input method. The "CHAT MODE / VOICE MODE" button next to it
-is just a label toggle — voice input keeps working from the Python side
-regardless of what it says.
+The interface supports the following states:
 
-The CPU/RAM numbers in the side panel are cosmetic placeholders (a browser
-can't read real OS stats) — see the comment in `nova_hud.html` for how to
-wire in real numbers via `psutil` if you want that later.
+```text
+SLEEPING
+   ↓
+WAKING
+   ↓
+LISTENING
+   ↓
+THINKING
+   ↓
+EXECUTING
+   ↓
+SPEAKING
+   ↓
+SLEEPING
+```
 
-## 6. Next steps to extend it
+The `EXECUTING` state appears when Nova calls a tool.
 
-- **Embed the HUD in a native window** instead of a browser tab: use `pywebview` pointed at `gui/nova_hud.html` — no code changes needed on the HUD side, it already just needs a WebSocket connection.
-- **Add more commands**: extend `commands.handle()` in `commands.py` — it's a simple text-match dispatcher, easy to add new `if t.startswith(...)` branches.
-- **Give Nova a name for you**: call `memory.set_user_name("...")` — `main.py` already greets you by name if it's set.
-- **Swap the wake word engine**: `wake.listen_for_wake_word()` currently uses full Google speech recognition per poll, which is simple but has API latency. For instant offline wake detection, look at `Porcupine` (Picovoice) as a drop-in replacement for that one function.
+## Supported Commands
+
+Nova's documented capabilities include:
+
+- Opening applications
+- Opening websites
+- Searching the web
+- Getting the current system time
+- Getting the current date
+- Taking screenshots
+- Locking the system
+- Answering general questions
+
+Actual availability depends on the implemented tools and local system configuration.
+
+## Chat Mode
+
+Nova also supports text-based interaction through the HUD.
+
+Users can type a request and submit it using Send or Enter. The request follows the same AI processing workflow as spoken input, making it useful when microphone access is unavailable.
+
+## Memory and Personalization
+
+Nova includes a memory module that stores information such as:
+
+- User name
+- Preferences
+- Conversation history
+
+The assistant can use stored information to provide more personalized interactions.
+
+## Future Improvements
+
+Potential enhancements include:
+
+- Integrating Nova into a native desktop window using PyWebView.
+- Improving offline wake-word detection with Porcupine.
+- Adding more desktop automation commands.
+- Integrating real CPU and RAM monitoring using `psutil`.
+- Expanding memory and personalization capabilities.
+
+## Project Goals
+
+This project explores the integration of conversational AI with desktop automation and voice-based interaction.
+
+It demonstrates practical applications of Python, AI APIs, speech recognition, WebSocket communication, and frontend-backend integration.
+
+## Live Demo
+
+[View Nova](https://nova-psi-lyart.vercel.app/)
+
+**Note:** The live website is the deployed HUD/demo interface. Running the full desktop assistant requires the local Python backend and a configured API key.
+
+## Developer
+
+**Shainaz Khan**
+
+- GitHub: https://github.com/haya2090
+- Project Repository: https://github.com/haya2090/nova
